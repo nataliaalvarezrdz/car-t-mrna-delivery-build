@@ -22,3 +22,5 @@ Desktop.ini
 # Local secrets or credentials
 .env
 .env.*
+
+02_code/reproduce_figure2_backup.py
