@@ -1,9 +1,24 @@
 
+# Python virtual environment
 .venv/
+
+# Python temporary files
 __pycache__/
 *.pyc
+
+# Editor-specific settings
 .vscode/
-01_original_data/
+
+# Windows temporary files
 Thumbs.db
-.DS_Store
-~$*
+Desktop.ini
+
+# Original research data: keep local
+01_original_data/*
+
+# Allow a provenance README
+!01_original_data/README.md
+
+# Local secrets or credentials
+.env
+.env.*
