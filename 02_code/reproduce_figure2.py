@@ -1,233 +1,236 @@
-"""
-CAR-T IN VIVO _ FIRST REPRODUCIBLE BUILD
 
-Study:
-Cao et al., Nature Materials, 2026-
-
-DOI:
-10.1038/s41563-026-02675-7
-
-Objective:
-Reproduce descriptive plots for
-Figure 2e, Figure 2f and Figure 2g in the paper.
-using the original source-data Excel file.
-
-This is a computational reanalysis
-of published measurements.
-"""
-
-#pathlib helps us work with folders and files.
 from pathlib import Path
-
-#pandas reads and processes Excel tables.
-import pandas as pd
-
-#NumPy performs numerical calculations.
+import hashlib
 import numpy as np
+import pandas as pd
+import matplotlib
 
-#Matplotlib generates scientific figures.
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-# Find the folder containing the project.
-# _file_ refers to this Python script.
-# parent is the code folder.
-# parent.parent is the project folder.
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+# Locate the project and its files.
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "01_original_data" / "source_data_fig2.xlsx"
+OUT = ROOT / "03_results"
+OUT.mkdir(exist_ok=True)
 
-# Define the input file.
-EXCEL_FILE = (
-PROJECT_DIR
-/ "01_original_data"
-/ "source_data_fig2.xlsx"
-)
-
-# Define the output folder.
-RESULTS_DIR = PROJECT_DIR / "03_results"
-
-# Create the output folder if it does not exist.
-RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-
-# Stop if the Excel file cannot be found.
-if not EXCEL_FILE.is_file():
-    raise FileNotFoundError(
-        f"Excel file not found: {EXCEL_FILE}"
-    )
-
-# Each dictionary entry connects
-# an Excel worksheet with a cell population.
-
+# Map Excel sheets to biological preparations.
 PANELS = {
     "Fig. 2e": "Jurkat cells",
+    "Fig. 2f": "Primary murine T cells",
+    "Fig. 2g": "PBMCs",
+}
+
+# Original labels verified in the Excel workbook.
+EXPECTED_LABELS = {
+    "Fig. 2e": "Jurkat cell",
     "Fig. 2f": "Murine primary T cells",
     "Fig. 2g": "PBMCs",
 }
 
-# This list will store the processed results.
-results = []
+GROUP_NAMES = ["PBS", "ERTLNPs"]
+RESULTS = []
 
-#Process each selected Excel worksheet.
-for sheet_name, cell_type in PANELS.items():
+# Process each published figure panel.
+for panel, cell_type in PANELS.items():
 
-    print("\nReading:", sheet_name)
-
-    #Read the worksheet without assigning
-    # automatic column names.
     df = pd.read_excel(
-        EXCEL_FILE,
-        sheet_name=sheet_name,
+        SOURCE,
+        sheet_name=panel,
         header=None
     )
 
-    # The supplied worksheets contain:
-    # one header row and two group rows.
-    #Each group row has a label and 3 values.
-    if df.shape !=(3, 4):
+    # Verify the expected worksheet layout.
+    if df.shape != (3, 4):
         raise ValueError(
-            f"Unexpected sheet size: {sheet_name}, "
-            f"shape {df.shape}"
+            f"{panel}: expected 3 rows x 4 columns, "
+            f"found {df.shape}"
         )
 
-    #  Check the labels in the first column.
-    if str(df.iloc[1, 0]).strip() != "PBS":
-        raise ValueError("PBS row not found")
-
-    if str(df.iloc[2, 0]).strip() != "ERTLNPs":
-        raise ValueError("ERTLNPs row not found")
-
-    # Extract the three numeric measurements.
-    pbs_values = pd.to_numeric(
-        df.iloc[1, 1:4], errors="raise"
-    ).to_numpy(dtype=float)
-
-    ert_values = pd.to_numeric(
-        df.iloc[2, 1:4], errors="raise"
-    ).to_numpy(dtype=float)
-
-    # Check that all numbers are finite.
-    if not np.isfinite(pbs_values).all():
-        raise ValueError("Invalid PBS values")
-
-    if not np.isfinite(ert_values).all():
-        raise ValueError("Invalid ERTLNPs values")
-
-    # Group the measurements by treatment.
-    groups = {
-        "PBS": pbs_values,
-        "ERTLNPs": ert_values
-    }
-
-    for group_name, values in groups.items():
-
-        #Calculate the arithmetic mean.
-        mean = float(np.mean(values))
-
-        # Calculate the standard deviation.
-        sd = float(np.std(values, ddof=1))
-
-        # Calculate the sample size.
-        n = len(values)
-
-        #Save the results in a dictionary.
-        results.append({
-            "Panel": sheet_name,
-            "Cell population": cell_type,
-            "Group": group_name,
-            "N": n,
-            "Mean": mean,
-            "SD": sd
-        })
-
-        print(
-            group_name,
-            "n =", n,
-            "mean =", round(mean, 3),
-            "SD =", round(sd, 3)
+    # Verify the name of the cell preparation.
+    if str(df.iloc[0, 0]).strip() != EXPECTED_LABELS[panel]:
+        raise ValueError(
+            f"{panel}: unexpected cell header"
         )
 
-        # Create a new scientific figure.´
-        fig, ax = plt.subplots(figsize=(6, 5))
+    values_by_group = {}
 
-        # Positions for the two groups.
-        x_positions = [0, 1]
+    # PBS is row 1; ERTLNPs is row 2.
+    # Python counts rows starting at zero.
+    for row, group in [(1, "PBS"), (2, "ERTLNPs")]:
 
-        # Show every original observation as a point.
-        for x, (group_name, values) in enumerate(
-            groups.items()
-        ):
-            ax.scatter(
-                [x] * len(values),
-                values,
-                color="black",
-                s=45,
-                zorder=3
-        )
-
-        # Mean and sample standar deviation.
-        mean = np.mean(values)
-        sd = np.std(values, ddof=1)
-
-        ax.errorbar(
-            x,
-            mean,
-            yerr=sd,
-            fmt="o",
-            color="tab:blue",
-            capsize=5,
-            markersize=8,
-            zorder=4
-        )
-
-        # Show group labels.
-        ax.set_xticks(x_positions)
-        ax.set_xticklabels(list(groups.keys()))
-
-        # Label the axes.
-        ax.set_xlabel("Experimental group")
-        ax.set_ylabel(
-            "GFP-positive cells (%)"
-        )
-
-        # Add a descriptive title.
-        ax.set_title(
-            f"{sheet_name}: GFP expression in {cell_type}"
-        )
-
-        # Add a light horizontal grid.
-        ax.grid(
-            axis="y", 
-            alpha=0.25
+        if str(df.iloc[row, 0]).strip() != group:
+            raise ValueError(
+                f"{panel}: unexpected group in row {row + 1}"
             )
 
-        # Improve spacing
-        fig.tight_layout()
+        vals = pd.to_numeric(
+            df.iloc[row, 1:4],
+            errors="raise"
+        ).to_numpy(dtype=float)
 
-        # Save the resulting graph.
-        filename = sheet_name.replace(". ", "_") + ".png"
+        # Check that we have three valid percentages.
+        if (
+            len(vals) != 3
+            or not np.isfinite(vals).all()
+            or (vals < 0).any()
+            or (vals > 100).any()
+        ):
+            raise ValueError(
+                f"{panel} {group}: invalid percentages"
+            )
 
-        fig.savefig(
-            RESULTS_DIR / filename,
-            dpi=300
+        values_by_group[group] = vals
+
+        # Store the descriptive statistics.
+        RESULTS.append({
+            "Panel": panel,
+            "Cell population": cell_type,
+            "Group": group,
+            "N": len(vals),
+            "Mean": float(vals.mean()),
+            "SD": float(vals.std(ddof=1))
+        })
+
+    # Calculate the values plotted as columns.
+    means = [
+        values_by_group[g].mean()
+        for g in GROUP_NAMES
+    ]
+
+    sds = [
+        values_by_group[g].std(ddof=1)
+        for g in GROUP_NAMES
+    ]
+
+    # Create a new plot.
+    fig, ax = plt.subplots(figsize=(6.6, 5.3))
+    x = np.arange(2)
+
+    # Draw columns representing group means.
+    ax.bar(
+        x,
+        means,
+        width=0.52,
+        color=["#a7adb7", "#377eb8"],
+        edgecolor="#30363d",
+        linewidth=0.8,
+        zorder=2
+    )
+
+    # Add sample standard deviation bars.
+    ax.errorbar(
+        x,
+        means,
+        yerr=sds,
+        fmt="none",
+        ecolor="#252525",
+        elinewidth=1.3,
+        capsize=5,
+        zorder=5
+    )
+
+    # Show every original observation.
+    for i, g in enumerate(GROUP_NAMES):
+
+        vals = values_by_group[g]
+
+        # Move points slightly apart horizontally.
+        xdots = x[i] + np.linspace(
+            -0.095,
+            0.095,
+            len(vals)
         )
 
-        #Close the figure to free memory.
-        plt.close(fig)
-
-        #Convert the results list into a table.
-        summary = pd.DataFrame(results)
-
-        # Create a path for the output CSV.
-        csv_file = RESULTS_DIR / "figure2_summary_results.csv"
-
-        # Export the table
-        summary.to_csv(
-            csv_file,
-            index=False,
-            encoding="utf-8-sig"
+        ax.scatter(
+            xdots,
+            vals,
+            s=34,
+            color="#151515",
+            edgecolors="white",
+            linewidths=0.5,
+            zorder=6
         )
 
-        #Display the complete summary.
-        print("\nFINAL SUMMARY")
-        print(summary.to_string(index=False))
+        # Write the group mean above the column.
+        ax.annotate(
+            f"{means[i]:.2f}%",
+            (x[i], means[i] + sds[i]),
+            xytext=(0, 8),
+            textcoords="offset points",
+            ha="center",
+            fontsize=10,
+            fontweight="bold"
+        )
 
-        print("\nFINAL SUMMARY")
-        print("ANALYSIS COMPLETE")
+    # Label axes and experimental conditions.
+    ax.set_xticks(
+        x,
+        ["PBS", "ERTLNPs/mGFP"]
+    )
+
+    ax.set_ylabel("GFP-positive cells (%)")
+    ax.set_xlabel("Experimental condition")
+    ax.set_title(f"{panel} | {cell_type}")
+
+    # Standardize percentage scales.
+    ax.set_ylim(0, 100)
+
+    # Improve readability.
+    ax.yaxis.grid(
+        True,
+        alpha=0.2,
+        linestyle="--"
+    )
+
+    ax.set_axisbelow(True)
+    ax.spines["right"].set_visible(False)
+    ax.spines["top"].set_visible(False)
+
+    # Explain the symbols shown in the plot.
+    fig.text(
+        0.5,
+        0.012,
+        "Points: individual samples | "
+        "Columns: mean | "
+        "Error bars: sample SD | n = 3/group",
+        ha="center",
+        fontsize=8
+    )
+
+    fig.tight_layout(rect=[0, 0.04, 1, 1])
+
+    # Save a high-resolution figure.
+    path = OUT / f'{panel.replace(". ", "_")}.png'
+
+    fig.savefig(
+        path,
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
+
+    print("Saved:", path.name)
+
+# Export all calculated statistics.
+summary = pd.DataFrame(RESULTS)
+
+summary.to_csv(
+    OUT / "figure2_summary_results.csv",
+    index=False,
+    float_format="%.10f"
+)
+
+# Record the source file's SHA-256 fingerprint.
+sha = hashlib.sha256(
+    SOURCE.read_bytes()
+).hexdigest()
+
+(OUT / "source_sha256.txt").write_text(
+    f"{SOURCE.name}\nSHA256: {sha}\n",
+    encoding="utf-8"
+)
+
+print(summary.to_string(index=False))
+print("ANALYSIS COMPLETE")
